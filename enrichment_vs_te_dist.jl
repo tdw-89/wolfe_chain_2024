@@ -79,7 +79,8 @@ for id in te_density_df.GeneID
     end
 end
 
-# TE density distribution among filtered coding genes vs paralogs:
+# TE density among the non-TE coding genes (te_density_df) outside the analysed paralog pairs vs the genes
+# in those pairs (paralog_ids):
 paralog_ids = vcat(paralog_data.GeneID, paralog_data.ParalogID)
 low_ds_paralogs = paralog_data[levelcode.(cut(paralog_data.dS, 10)) .<= 2,:]
 paralog_ids_low_ds = vcat(low_ds_paralogs.GeneID, low_ds_paralogs.ParalogID)
@@ -90,7 +91,7 @@ fig = plot([box_plt_blue(te_densities, "TE Density"), box_plt_red(te_densities_d
 isinteractive() && display(fig)
 savefig(fig, joinpath(@__DIR__, "../../dicty_data", "te_density_nonparalog_vs_paralog.html"))
 
-push!(test_results, mwu_row("Non-paralogs vs paralogs (both without H3K9me3)", te_densities, te_densities_dups))
+push!(test_results, mwu_row("Non-TE genes outside paralog pairs vs paralog-pair genes (both without H3K9me3)", te_densities, te_densities_dups))
 
 # What is the distribution of TE densities by H3K9me3 status?
 te_densities_k9me3 = te_density_df.TotalDensity[map(id -> id ∈ ids_with_k9me3 && id ∉ paralog_ids, te_density_df.GeneID)]
@@ -101,7 +102,7 @@ isinteractive() && display(fig)
 savefig(fig, joinpath(@__DIR__, "../../dicty_data", "te_density_by_k9me3_status.html"))
 save_figure(plot([fig_box(te_densities_k9me3, "With H3K9me3", BLUE), fig_box(te_densities_no_k9me3, "Without H3K9me3", RED)],
                  fig_layout(yaxis=fig_axis(title="TE density"), xaxis=fig_axis(showgrid=false))), "figS06"; width=700, height=500)
-push!(test_results, mwu_row("Non-paralogs with vs without H3K9me3", te_densities_k9me3, te_densities_no_k9me3))
+push!(test_results, mwu_row("Non-TE genes outside paralog pairs, with vs without H3K9me3", te_densities_k9me3, te_densities_no_k9me3))
 
 te_densities_k9me3_dups = te_density_df.TotalDensity[map(id -> id ∈ ids_with_k9me3 && id ∈ paralog_ids, te_density_df.GeneID)]
 te_densities_no_k9me3_dups = te_density_df.TotalDensity[map(id -> !(id ∈ ids_with_k9me3) && id ∈ paralog_ids, te_density_df.GeneID)]
@@ -111,7 +112,7 @@ isinteractive() && display(fig)
 savefig(fig, joinpath(@__DIR__, "../../dicty_data", "te_density_paralogs_by_k9me3_status.html"))
 save_figure(plot([fig_box(te_densities_k9me3_dups, "With H3K9me3", BLUE), fig_box(te_densities_no_k9me3_dups, "Without H3K9me3", RED)],
                  fig_layout(yaxis=fig_axis(title="TE density"), xaxis=fig_axis(showgrid=false))), "figS11"; width=700, height=500)
-push!(test_results, mwu_row("Paralogs with vs without H3K9me3", te_densities_k9me3_dups, te_densities_no_k9me3_dups))
+push!(test_results, mwu_row("Paralog-pair genes with vs without H3K9me3", te_densities_k9me3_dups, te_densities_no_k9me3_dups))
 
 # Low dS paralogs
 te_densities_low_ds = te_density_df.TotalDensity[map(id -> id ∈ paralog_ids_low_ds, te_density_df.GeneID)]
