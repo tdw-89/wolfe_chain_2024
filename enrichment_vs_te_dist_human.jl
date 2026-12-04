@@ -245,11 +245,11 @@ record_test!(group_b_results,
     MannWhitneyUTest(indiv_df.pTriplo[indiv_df.Internal .> 0], indiv_df.pTriplo[indiv_df.Internal .<= 0]),
     "Mann–Whitney U test: compares pTriplo between paralogs with non-zero internal TE density vs zero internal TE density.")
 
-# Figure S12: pTriplo by H3K9me3 status (A) and by TE overlap of the gene body (B)
+# Figure S12: pTriplo by H3K9me3 status (A, violin plot) and by TE overlap of the gene body (B)
 has_te = indiv_df.Internal .> 0
 triplo_fig = plot([
-        fig_box(indiv_df.pTriplo[indiv_df.HasK9me3], "With H3K9me3", BLUE; xaxis="x1", yaxis="y1"),
-        fig_box(indiv_df.pTriplo[.!indiv_df.HasK9me3], "Without H3K9me3", RED; xaxis="x1", yaxis="y1"),
+        fig_violin(indiv_df.pTriplo[indiv_df.HasK9me3], "With H3K9me3", BLUE; xaxis="x1", yaxis="y1"),
+        fig_violin(indiv_df.pTriplo[.!indiv_df.HasK9me3], "Without H3K9me3", RED; xaxis="x1", yaxis="y1"),
         fig_box(indiv_df.pTriplo[has_te], "TE overlap", BLUE; xaxis="x2", yaxis="y2"),
         fig_box(indiv_df.pTriplo[.!has_te], "No TE overlap", RED; xaxis="x2", yaxis="y2")],
     fig_layout(xaxis1=fig_axis(domain=[0, 0.45], anchor="y1", showgrid=false),

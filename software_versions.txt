@@ -1,0 +1,35 @@
+# Software versions used for the manuscript analyses (recorded 2026-12-03 on macOS 26.6.2)
+
+## Command-line tools
+julia version 1.13.2
+Python 3.13.5
+bedtools v2.31.1
+Quarto 1.9.30
+
+Julia packages: see Manifest.toml (exact versions).
+
+## R
+R version 4.5.1 (2025-06-13) 
+
+BiocGenerics 0.56.0
+ComplexUpset 1.3.6
+dplyr 1.2.1
+dunn.test 1.4.2
+forcats 1.0.1
+generics 0.1.4
+GenomicRanges 1.62.1
+ggplot2 4.0.3
+IRanges 2.44.0
+jsonlite 2.0.0
+karyoploteR 1.36.0
+lubridate 1.9.5
+purrr 1.2.2
+readr 2.2.0
+regioneR 1.42.0
+rtracklayer 1.70.1
+S4Vectors 0.48.1
+Seqinfo 1.0.0
+stringr 1.6.0
+tibble 3.3.1
+tidyr 1.3.2
+tidyverse 2.0.0

@@ -3,7 +3,7 @@ include("prelude.jl")
 using Serialization
 
 # Input bam directory
-bam_dir = "D:/wang_et_al_new/ChIPseq_trimmed_bams_sorted_nodups/"
+bam_dir = get(ENV, "INPUT_BAM_DIR", "../../dicty_data/wang_et_al/bams/")  # de-duplicated input-DNA BAMs
 
 # Output directory
 serial_dir = "../../dicty_data/julia_serialized/"

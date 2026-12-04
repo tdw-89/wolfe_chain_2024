@@ -9,9 +9,11 @@ Analysis code for the *D. discoideum* / human paralog manuscript. Data are read 
 ./run_analysis.sh
 ```
 
-runs everything from the TE annotations to the statistics and figures, in dependency order. It needs
-Julia (the project in this directory), R with `dunn.test`, `jsonlite`, `ComplexUpset`, `ggplot2` and
+runs everything from the TE annotations to the statistics and figures, in dependency order. Set up the
+Julia environment once with `julia --project=. -e 'using Pkg; Pkg.instantiate()'` (exact versions in
+`Manifest.toml`; `setup_environment.jl` shows how it was built). It needs Julia (the project in this directory), R with `dunn.test`, `jsonlite`, `ComplexUpset`, `ggplot2` and
 `karyoploteR`, Python 3, bedtools (`$BEDTOOLS`, then `PATH`, then `~/Documents/bedtools2/bin`) and Quarto.
+The versions used for the manuscript are in `software_versions.txt`.
 
 Scripts can also be run one at a time with `julia --project=. <script>.jl [stage] [--yn00]`:
 
@@ -68,9 +70,59 @@ Manuscript figures are written as vector PDF to `../../dicty_data/figures/`, nam
 The shared style (fonts, colours, sizes) is in `figure_style.jl`. Exploratory HTML plots are also written
 to `../../dicty_data/` and `../../dicty_data/saved_figures/`.
 
-## Inputs not rebuilt by `run_analysis.sh`
+## Data
 
-Paralog and singleton lists (`paralog_filt.jl`, `human_paralog_filt.jl`), filtered expression
-(`expr_data_filt.jl`), YN00 dS (`ds_dist_comparison.qmd`), peak calls, and the copy-number-adjusted
-expression from `cnv_adj.jl` (its serialized input-DNA coverage was written by an older BioinfoTools and no
-longer deserializes; `filtered/expr_data_filt_adj.tsv` is used as is).
+All scripts read from and write to `../../dicty_data`. Its contents come from three places.
+
+**Public sources** (paths relative to `dicty_data`):
+
+| Data | Source | Path |
+|---|---|---|
+| *D. discoideum* AX4 genome, GFF3, CDS | Ensembl Protists release 52 | `AX4/genome_ver_2_7/ensembl_52/` |
+| *D. discoideum* paralogs (BioMart export) | Ensembl Protists release 52 | `AX4/genome_ver_2_7/biomart/genes_v52/d_disc_paralogs_biomart_ensembl_protist_ver_52.txt` |
+| Annotated TE genes | dictyBase | `blacklists/` in this repository |
+| Raw ChIP-seq, ATAC-seq and RNA-seq reads | BioProject PRJNA565988 (Wang et al. 2021; GEO accessions in Table S6) | processed below |
+| Human genome annotation, CDS, paralogs (BioMart export) | Ensembl 99 (GRCh38) | `mammals/primates/h_sapiens/Ensembl_99/` |
+| Human H3K9me3 peaks (EN-TEx) | ENCODE, 16 files listed in Table S6 | `mammals/primates/h_sapiens/ENCODE_histone_mods/` |
+| Human repeats | UCSC RepeatMasker track, GRCh38 | `mammals/primates/h_sapiens/GRCh38_UCSC_rmsk.tsv.gz` |
+| Dosage-sensitivity predictions | Collins et al. 2022, supplementary table | `mammals/primates/h_sapiens/NIHMS1819123-supplement-14-dosage-sensitivity-predictions.csv` |
+| GENCODE v19 GTF, GRCh37 to GRCh38 chain | GENCODE, Ensembl | `mammals/primates/h_sapiens/` (for `grch37_lift_over.R`) |
+
+**Processed data** (deposited on Zenodo with the same layout; DOI to be added):
+
+- Peak calls: `wang_et_al/processed/run_1_ensembl52/idr_filt_*.narrowPeak` (ChIP-seq) and
+  `wang_et_al/processed/run_2_ensembl52/idr_filt_*_ATAC.narrowPeak` (ATAC-seq, with `run_notes.txt`).
+- Expression (kallisto, normalized TPM): `wang_et_al/RNA/kallisto_output_ensembl52/normalized_tpm_gene_names.tsv`
+  and `wang_et_al/RNA/kallisto_output_2/normalized_tpm_gene_names_old.tsv`.
+- TE annotation: `rm_genomes/ensembl_52/full/results_v3/onecodetofindthemall/`.
+- Copy-number-adjusted expression: `filtered/expr_data_filt_adj.tsv`, made by `cnv_adj.jl` from the input-DNA
+  coverage computed by `counts_per_base.jl` (set `INPUT_BAM_DIR`); the input-DNA BAM files are available on request.
+- YN00 dS for the comparison with Ensembl Compara dS (`--yn00` runs only): `old_pairs_with_new_ds_dicty.csv`,
+  `old_pairs_with_new_ds_human.csv`.
+- For convenience: the gene ID lists and chromosome lengths derived from the references, `blacklist_with_tes.csv`,
+  the outputs of the filtering scripts below (`filtered/`) and of `grch37_lift_over.R` (`lift_over_data_*.csv`).
+
+**Made by this repository** when `run_analysis.sh` runs: everything else (TE densities and distances, cached
+enrichment results in `julia_serialized/`, statistics, figures).
+
+## Upstream processing
+
+| Step | Code |
+|---|---|
+| ChIP-seq and ATAC-seq trimming, alignment, de-duplication, MACS3 peak calls and IDR filtering | https://github.com/tdw-89/ChIPseqPipeline (ATAC-seq parameters in `run_notes.txt`, see above) |
+| RNA-seq trimming (Trim Galore) and quantification (kallisto) | default settings, as described in the Methods |
+| TE annotation (RepeatModeler2, RepeatMasker, One Code to Find Them All) | https://github.com/tdw-89/te_pipeline |
+| YN00 dS (comparison only) | https://github.com/tdw-89/divergence |
+
+Inputs prepared by scripts in this repository but not run by `run_analysis.sh`: the paralog and singleton
+lists (`paralog_filt.jl`, `human_paralog_filt.jl`), filtered expression (`expr_data_filt.jl`), the lifted-over
+dosage-sensitivity predictions (`grch37_lift_over.R`), the copy-number adjustment (`counts_per_base.jl`,
+`cnv_adj.jl`) and the YN00 dS tables (`ds_dist_comparison.qmd`).
+
+## Other scripts
+
+- `enrichment_exons.jl`, `h3k9me3_dist_humans.jl`: human H3K9me3 coverage of TEs, genes and exons (Results,
+  human H3K9me3 paragraph).
+- Exploratory analyses not reported in the manuscript: `average_peaks_human.jl`, `dup_encode_blacklist_overlap.R`,
+  `karyoplot_human.R`, `low_ds_paralogs_humans.jl`, `te_dist_humans_model.R`, `te_type_enrichment_human.jl`,
+  `welchs_anova.R`.

@@ -33,3 +33,9 @@ fig_layout(; kwargs...) = Layout(; merge((font=FIG_FONT, plot_bgcolor="white", p
 
 fig_box(y, name, color; kwargs...) = box(; y=y, name=name, marker_color=color, line=attr(color=color, width=1.5),
                                          boxpoints="outliers", marker_size=3, kwargs...)
+# Violin with a narrow box plot inside; the density is not drawn beyond the range of the data.
+rgba(hex, alpha) = "rgba($(parse(Int, hex[2:3]; base=16)),$(parse(Int, hex[4:5]; base=16)),$(parse(Int, hex[6:7]; base=16)),$alpha)"
+fig_violin(y, name, color; kwargs...) = violin(; y=y, name=name, line=attr(color=color, width=1.5), fillcolor=rgba(color, 0.35),
+                                               points=false, spanmode="hard",
+                                               box=attr(visible=true, width=0.12, fillcolor="white", line=attr(color=color, width=1.5)),
+                                               meanline=attr(visible=false), kwargs...)

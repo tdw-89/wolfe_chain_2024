@@ -10,7 +10,7 @@ overlap_prop <- function(start1, end1, start2, end2){
 # Files
 sens_data_file <- "../../dicty_data/mammals/primates/h_sapiens/NIHMS1819123-supplement-14-dosage-sensitivity-predictions.csv"
 lift_over_chain_file <- "../../dicty_data/mammals/primates/h_sapiens/GRCh37_to_GRCh38_Ensembl.chain"
-filtered_paralog_data <- "../../../../code/analysis_scripts/dicty/final_code/data/filtered/human_paralog_info_filt.csv"
+filtered_paralog_data <- "../../dicty_data/filtered/human_paralog_info_filt.csv"
 ensembl_99_gff <- "../../dicty_data/mammals/primates/h_sapiens/Ensembl_99/Homo_sapiens.GRCh38.99.gff3"
 gencode_v19_gtf <- "../../dicty_data/mammals/primates/h_sapiens/gencode.v19.chr_patch_hapl_scaff.annotation.gtf"
 
