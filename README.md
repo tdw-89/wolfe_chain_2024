@@ -88,7 +88,7 @@ All scripts read from and write to `../../dicty_data`. Its contents come from th
 | Dosage-sensitivity predictions | Collins et al. 2022, supplementary table | `mammals/primates/h_sapiens/NIHMS1819123-supplement-14-dosage-sensitivity-predictions.csv` |
 | GENCODE v19 GTF, GRCh37 to GRCh38 chain | GENCODE, Ensembl | `mammals/primates/h_sapiens/` (for `grch37_lift_over.R`) |
 
-**Processed data** (deposited on Zenodo with the same layout; DOI to be added):
+**Processed data** (not in this repository; available from the authors on request):
 
 - Peak calls: `wang_et_al/processed/run_1_ensembl52/idr_filt_*.narrowPeak` (ChIP-seq) and
   `wang_et_al/processed/run_2_ensembl52/idr_filt_*_ATAC.narrowPeak` (ATAC-seq, with `run_notes.txt`).
