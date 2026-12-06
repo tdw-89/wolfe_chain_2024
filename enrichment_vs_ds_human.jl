@@ -86,6 +86,9 @@ global_dist = EnrichmentUtils.SignalDistribution(
     get_global_std_dev(filtered_coding_genes, gene_range, sample_inds)
 )
 
+# dS quintiles rather than deciles: 18% of the human pairs have dS = 0, so decile boundaries coincide
+const N_BINS = 5
+
 # Plot the enrichment
 tss_enrich = plot_enrich_region(paralog_data,
                                 human_ref.genes[2],
@@ -95,7 +98,8 @@ tss_enrich = plot_enrich_region(paralog_data,
                                 global_means=[global_dist],
                                 z_min=z_min,
                                 z_max=z_max,
-                                return_figs=true)
+                                return_figs=true,
+                                n_bins=N_BINS)
 
 serialize("../../dicty_data/julia_serialized/human_tss_enrich_plots_dS$sfx.jls", tss_enrich)
 
@@ -106,7 +110,8 @@ body_enrich = plot_enrich_percent(paralog_data,
                     global_means=[global_dist],
                     z_min=z_min,
                     z_max=z_max,
-                    return_figs=true)
+                    return_figs=true,
+                    n_bins=N_BINS)
 serialize("../../dicty_data/julia_serialized/human_body_enrich_plots_dS$sfx.jls", body_enrich)
 
 tes_enrich = plot_enrich_region(paralog_data,
@@ -117,7 +122,8 @@ tes_enrich = plot_enrich_region(paralog_data,
                                 global_means=[global_dist],
                                 z_min=z_min,
                                 z_max=z_max,
-                                return_figs=true)
+                                return_figs=true,
+                                n_bins=N_BINS)
 serialize("../../dicty_data/julia_serialized/human_tes_enrich_plots_dS$sfx.jls", tes_enrich)
 
 bar_plots, kw_test, means_vecs = plot_bar(
@@ -129,7 +135,8 @@ bar_plots, kw_test, means_vecs = plot_bar(
     [z_min, z_max],
     fold_change_over_mean=false, 
     return_figs=true,
-    horizontal=false)
+    horizontal=false,
+    n_bins=N_BINS)
 
 p_vals_perm_cor = get_cor(
     paralog_data,
@@ -142,7 +149,7 @@ p_vals_perm_cor = get_cor(
 serialize("../../dicty_data/julia_serialized/human_bar_plots_dS$sfx.jls", bar_plots)
 serialize_to_json("../../dicty_data/julia_serialized/means_vecs_dS_human$sfx.json", means_vecs)
 
-# H3K9me3 vs dS in human paralogs: Kruskal–Wallis across dS deciles and permutation test of the Pearson
+# H3K9me3 vs dS in human paralogs: Kruskal–Wallis across dS quintiles and permutation test of the Pearson
 # correlation between pair-average coverage and dS
 stats = DataFrame([kw_row("H3K9me3", only(kw_test))])
 rename!(stats, :Test => :Mark, :H => :KW_H, :df => :KW_df, :N => :KW_N, :p => :KW_p)

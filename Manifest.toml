@@ -258,8 +258,8 @@ version = "5.2.0"
 
 [[deps.BioinfoTools]]
 deps = ["BED", "BioSequences", "CSV", "CategoricalArrays", "CodecZlib", "Combinatorics", "DataFrames", "EzXML", "GFF3", "GenomicFeatures", "Graphs", "HypothesisTests", "InteractiveUtils", "Interpolations", "Logging", "MetaGraphs", "MultipleTesting", "NaturalSort", "Pipe", "PlotlyJS", "Printf", "Random", "Statistics", "StatsBase", "XAM", "YeoJohnsonTrans"]
-git-tree-sha1 = "e1c0f2fc15f7ec98c2ad40b486db5f2f71690ae1"
-repo-rev = "main"
+git-tree-sha1 = "6290aed19bbdbee16660044654d547d4f659a55f"
+repo-rev = "n-quantiles"
 repo-url = "https://github.com/tdw-89/BioinfoTools.git"
 uuid = "00eaa582-b862-4e15-ad52-40bcea7257db"
 version = "0.1.0"

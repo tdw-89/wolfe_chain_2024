@@ -7,7 +7,7 @@ ser_dir <- "../../dicty_data/julia_serialized"
 stats_dir <- "../../dicty_data/stats"
 dir.create(stats_dir, showWarnings = FALSE)
 
-# groups: named list of numeric vectors (names are decile numbers)
+# groups: named list of numeric vectors (names are bin numbers)
 run_tests <- function(groups, name) {
   kw <- kruskal.test(groups)
   # altp = TRUE gives two-sided p-values (the default reports one-sided p, to be compared with alpha/2)
@@ -46,11 +46,11 @@ for (variant in c("", "_yn00")) {
     kw_results[[length(kw_results) + 1]] <- run_tests(expr, paste0("expression_by_ds", variant))
   }
 
-  # Human H3K9me3 coverage by dS decile (Table S1)
+  # Human H3K9me3 coverage by dS quintile (Table S1)
   human_file <- file.path(ser_dir, paste0("means_vecs_dS_human", if (variant == "") "" else "_newds", ".json"))
   if (file.exists(human_file)) {
     k9 <- jsonlite::fromJSON(human_file)$K9me3
-    names(k9) <- deciles
+    names(k9) <- as.character(seq_along(k9))  # dS quintiles (enrichment_vs_ds_human.jl)
     kw_results[[length(kw_results) + 1]] <- run_tests(k9, paste0("h3k9me3_by_ds_human", variant))
   }
 }

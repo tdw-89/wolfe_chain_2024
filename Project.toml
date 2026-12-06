@@ -51,6 +51,6 @@ YeoJohnsonTrans = "bde5d4e9-ba51-5a47-b2d1-b5088a182367"
 
 [sources]
 BED = {rev = "develop", url = "https://github.com/tdw-89/BED.jl.git"}
-BioinfoTools = {rev = "main", url = "https://github.com/tdw-89/BioinfoTools.git"}
+BioinfoTools = {rev = "n-quantiles", url = "https://github.com/tdw-89/BioinfoTools.git"}
 GFF3 = {rev = "develop", url = "https://github.com/tdw-89/GFF3.jl.git"}
 YeoJohnsonTrans = {rev = "master", url = "https://github.com/tk3369/YeoJohnsonTrans.jl.git"}

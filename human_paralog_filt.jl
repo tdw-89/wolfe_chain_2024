@@ -11,7 +11,7 @@ nmd_id_file = "../../dicty_data/mammals/primates/h_sapiens/Ensembl_99/nmd_candid
 paralog_data = CSV.read(human_paralog_info, DataFrame)
 cds_df = CSV.read(cds_id_file, DataFrame, header=false)
 nmd_df = CSV.read(nmd_id_file, DataFrame, header=false)
-select!(paralog_data, [1,11,7,8,5,6,9])
+select!(paralog_data, [1,11,7,8,6,5,9])  # BioMart columns 5 and 6 are dN and dS
 unique!(paralog_data)
 rename!(paralog_data, ["GeneID", "ParalogID", "PercIDqt", "PercIDtq", "dS","dN", "ParalogyType"])
 

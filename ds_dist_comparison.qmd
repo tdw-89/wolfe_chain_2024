@@ -190,7 +190,7 @@ map_old = tomap(oldds)
 
 ## Original filtered pairs
 old_pairs = CSV.read(human ? human_filtered : dicty_filtered, DataFrame)
-select!(old_pairs, [1,2,5,6,3,4])
+select!(old_pairs, [1,2,6,5,3,4])  # filtered files: column 5 dS, column 6 dN
 format!(old_pairs);
 ```
 
