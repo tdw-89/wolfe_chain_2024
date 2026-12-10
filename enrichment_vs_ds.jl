@@ -1,4 +1,5 @@
 include("prelude.jl")
+include("duplicate_age.jl")
 
 using .EnrichmentUtils
 using Serialization
@@ -6,7 +7,7 @@ using JSON
 using Random
 
 TISSUE_TYPE = stage_arg()  # "All", "V", "M" or "F"
-NEWDS = use_yn00()       # --yn00: YN00 dS instead of Ensembl Compara dS
+NEWDS = use_yn00()       # --yn00: order pairs within an LCA level by YN00 dS instead of Ensembl Compara dS
 
 function get_sample_inds(tissue_type)
     if tissue_type == "All"
@@ -83,19 +84,20 @@ end
 peak_data = binpeaks(peak_files, chrom_lengths_file)
 addtogenes!(ref_genome, peak_data)
 
-# Load paralog data
-paralog_data = CSV.read(paralog_file, DataFrame)
-filter!(row -> row["dS"] <= 3, paralog_data)
+# Load paralog data, ranked by duplication age (duplicate_age.jl): LCA level first, then dS within a level.
+# Every pair is kept; no dS cutoff. paralog_ds_filt.csv (all pairs, with their age ranks) is what
+# ds_dist_comparison.qmd computes YN00 dS for.
+paralog_data = load_age_ranked_pairs("dicty"; yn00=false)
 CSV.write("../../dicty_data/filtered/paralog_ds_filt.csv", paralog_data)
 if NEWDS
-    # The same pairs with YN00 dS (written by ds_dist_comparison.qmd)
-    paralog_data = CSV.read("../../dicty_data/old_pairs_with_new_ds_dicty.csv", DataFrame)
-    paralog_data.dS = paralog_data.New_dS
-    filter!(row -> !ismissing(row["dS"]) && row["dS"] <= 3, paralog_data)
+    # The same pairs ordered within each LCA level by YN00 dS (written by ds_dist_comparison.qmd)
+    paralog_data = load_age_ranked_pairs("dicty"; yn00=true)
 end
-fig = plot(histogram(x=paralog_data.dS), Layout(title="Distribution of dS values for paralog pairs", xaxis_title="dS", yaxis_title="Count"))
+fig = plot(histogram(x=paralog_data.LCA), Layout(title="Paralog pairs by last common ancestor", xaxis_title="LCA", yaxis_title="Count"))
 savefig(fig, "../../dicty_data/filtered/paralog_ds_hist$(NEWDS ? "_newds" : "").html")
-select!(paralog_data, ["GeneID", "ParalogID", "dS"])
+ranked_pairs = copy(paralog_data)
+# Column 3 is the grouping variable of the BioinfoTools plotting functions: age rank, binned into deciles
+select!(paralog_data, ["GeneID", "ParalogID", "AgeRank"])
 
 # paralog_data[findall(map(id -> !siginrange(get(ref_genome, id),  GeneRange(TSS(), TES(), -500, 500)), paralog_data.ParalogID)),:]
 
@@ -169,14 +171,14 @@ bar_plots, kw_tests, means_vecs =
         return_figs=true,
         horizontal=false,
         box_plots=true);
-p_vals_perm_cor = [get_cor(paralog_data, gene_range, sample_ind, ref_genome, global_mean.mean) for (sample_ind, gene_range, global_mean) in zip(sample_inds_vec,
+p_vals_perm_cor = [age_cor(paralog_data, gene_range, sample_ind, ref_genome, global_mean.mean) for (sample_ind, gene_range, global_mean) in zip(sample_inds_vec,
                             [gene_range for i in 1:length(sample_inds_vec)],
                              global_means_vec)]
 serialize(joinpath(ser_data_dir, "bar_plots_dS_$TISSUE_TYPE$(NEWDS ? "_newds" : "").jls"), bar_plots)
 serialize_to_json(joinpath(ser_data_dir, "means_vecs_ds_$TISSUE_TYPE$(NEWDS ? "_newds" : "").json"), means_vecs)
 
-# Table 2 (dS rows): permutation test of the Pearson correlation between pair-average coverage and dS,
-# and Kruskal–Wallis test across dS deciles; BH-adjusted across marks
+# Table 2 (age rows): permutation test of the Spearman correlation between pair-average coverage and age
+# rank, and Kruskal–Wallis test across age deciles; BH-adjusted across marks
 mark_names = ["H3K27ac", "H3K4me3", "H3K9me3", "ATAC"][eachindex(sample_inds_vec)]
 stats = DataFrame([kw_row(mark, test) for (mark, test) in zip(mark_names, kw_tests)])
 rename!(stats, :Test => :Mark, :H => :KW_H, :df => :KW_df, :N => :KW_N, :p => :KW_p)
@@ -185,3 +187,26 @@ stats.r = [pair[2] for pair in p_vals_perm_cor]
 stats.r_p = [pair[1] for pair in p_vals_perm_cor]
 stats.r_p_adj = adjust(stats.r_p, BenjaminiHochberg())
 write_stats("enrichment_vs_ds_$TISSUE_TYPE$(NEWDS ? "_yn00" : "")", stats)
+
+# Coverage by LCA level (all stages, Ensembl dS): each pair's average coverage over TSS-500..TES+500, z-scored
+# against all filtered genes as in the box plots, with the pair's LCA group (levels with < 20 pairs merged).
+# Read by make_figures.jl (age supplementary figure); Kruskal–Wallis across LCA groups, BH-adjusted across marks.
+if TISSUE_TYPE == "All" && !NEWDS
+    ranked_pairs.LCAGroup, lca_group_order = lca_groups(ranked_pairs)
+    by_lca = select(ranked_pairs, :GeneID, :ParalogID, :LCA, :LCAGroup, :AgeRank, :AgeDecile)
+    by_lca.LCAGroupIndex = indexin(by_lca.LCAGroup, lca_group_order)
+    lca_tests = []
+    for (mark, sample_inds, dist) in zip(mark_names, sample_inds_vec, global_means_vec)
+        coverage, rows = pair_average_coverage(by_lca, gene_range, sample_inds, ref_genome, 1.0)
+        z = fill(NaN, nrow(by_lca))
+        z[rows] = (coverage .- dist.mean) ./ dist.std_dev
+        by_lca[!, mark] = z
+        groups = [z[rows][by_lca.LCAGroupIndex[rows] .== g] for g in eachindex(lca_group_order)]
+        push!(lca_tests, kw_row(mark, KruskalWallisTest(filter(!isempty, groups)...)))
+    end
+    CSV.write("../../dicty_data/pair_coverage_by_age_dicty.csv", by_lca)
+    lca_stats = DataFrame(lca_tests)
+    lca_stats.p_adj = adjust(lca_stats.p, BenjaminiHochberg())
+    lca_stats.Groups .= join(lca_group_order, "; ")
+    write_stats("enrichment_by_lca_dicty", lca_stats)
+end

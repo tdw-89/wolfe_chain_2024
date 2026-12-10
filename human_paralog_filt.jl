@@ -11,9 +11,9 @@ nmd_id_file = "../../dicty_data/mammals/primates/h_sapiens/Ensembl_99/nmd_candid
 paralog_data = CSV.read(human_paralog_info, DataFrame)
 cds_df = CSV.read(cds_id_file, DataFrame, header=false)
 nmd_df = CSV.read(nmd_id_file, DataFrame, header=false)
-select!(paralog_data, [1,11,7,8,6,5,9])  # BioMart columns 5 and 6 are dN and dS
+select!(paralog_data, [1,11,7,8,6,5,9,10])  # BioMart columns 5 and 6 are dN and dS; 10 is the last common ancestor
 unique!(paralog_data)
-rename!(paralog_data, ["GeneID", "ParalogID", "PercIDqt", "PercIDtq", "dS","dN", "ParalogyType"])
+rename!(paralog_data, ["GeneID", "ParalogID", "PercIDqt", "PercIDtq", "dS","dN", "ParalogyType", "LCA"])
 
 # Identify the singletons
 singletons = unique(select(filter(row -> ismissing(row.ParalogID), paralog_data), :GeneID))

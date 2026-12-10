@@ -1,6 +1,9 @@
 include("prelude.jl")
+include("duplicate_age.jl")
 
 using GaussianMixtures
+using GLM
+using StatsModels
 using MultipleTesting
 using Random
 using Serialization
@@ -57,7 +60,6 @@ chip_peak_file_dir = "../../dicty_data/mammals/primates/h_sapiens/ENCODE_histone
 # Genome data
 gff_source = "../../dicty_data/mammals/primates/h_sapiens/Ensembl_99/Homo_sapiens.GRCh38.99.gff3"
 chrom_lengths_file = "../../dicty_data/mammals/primates/h_sapiens/Ensembl_99/chromosome_lengths.txt"
-paralog_file = "../../dicty_data/filtered/human_paralog_info_filt.csv"
 te_dist_file = "../../dicty_data/te_distance_human_$te_type.csv"
 te_density_file = "../../dicty_data/te_density/te_density_human.csv"
 
@@ -71,14 +73,11 @@ ref_genome = loadgenome(gff_source, chrom_lengths_file)
 # Load the TE distance data:
 te_dist_df = CSV.read(te_dist_file, DataFrame)
 
-# Load the paralog data:
-paralog_data = CSV.read(paralog_file, DataFrame)
+# Load the paralog data, ranked by duplication age (duplicate_age.jl). Every pair is kept; no dS cutoff.
+paralog_data = load_age_ranked_pairs("human"; yn00=false)
+select!(paralog_data, ["GeneID", "ParalogID", "dS", "LCA", "AgeRank", "AgeDecile"])
 
-# Filter the paralogs:
-select!(paralog_data, ["GeneID", "ParalogID", "dS"])
-filter!(row -> row.dS <= 3, paralog_data)
-
-fig = plot(histogram(x=paralog_data.dS), Layout(title="Distribution of dS for filtered paralogs", xaxis=attr(title="dS")))
+fig = plot(histogram(x=paralog_data.LCA), Layout(title="Paralog pairs by last common ancestor", xaxis=attr(title="LCA")))
 savefig(fig, "../../dicty_data/paralog_dS_histogram.html")
 
 # Load peak data
@@ -294,6 +293,50 @@ end
 group_b_results.PValueAdjusted = adjust(group_b_results.PValue, BenjaminiHochberg())
 
 # END GROUP B
+# BEGIN GROUP C: triplosensitivity and duplicate age
+
+# Each gene takes the age of its pair
+gene_age = Dict(id => (row.AgeRank, row.AgeDecile, row.LCA)
+                for row in eachrow(paralog_data) for id in (row.GeneID, row.ParalogID))
+indiv_df.AgeRank = [gene_age[id][1] for id in indiv_df.GeneID]
+indiv_df.AgeDecile = [gene_age[id][2] for id in indiv_df.GeneID]
+indiv_df.LCA = [gene_age[id][3] for id in indiv_df.GeneID]
+age_deciles = sort(unique(indiv_df.AgeDecile))
+age_results = DataFrame(Test=String[], Statistic=String[], Value=Float64[], N=Int[], PValue=Float64[], Description=String[])
+
+# Does pTriplo change with duplicate age?
+kw_age = KruskalWallisTest([indiv_df.pTriplo[indiv_df.AgeDecile .== d] for d in age_deciles]...)
+push!(age_results, ("Kruskal-Wallis (pTriplo across age deciles)", "H", kw_age.H, sum(kw_age.n_i), pvalue(kw_age),
+    "Kruskal–Wallis test: pTriplo of paralog genes across the ten age deciles of their pairs."))
+rho_age, p_rho_age = perm_test(corspearman, ptriplo, collect(Float64, indiv_df.AgeRank))
+push!(age_results, ("Spearman (pTriplo vs age rank)", "ρ", rho_age, nrow(indiv_df), p_rho_age,
+    "Permutation test (10,000 permutations) of the Spearman correlation between pTriplo and pair age rank (1 = youngest)."))
+
+# Is the pTriplo difference by H3K9me3 status explained by age? OLS of rank(pTriplo) on H3K9me3 presence,
+# with age decile as a categorical covariate
+age_model_df = DataFrame(pTriploRank = tiedrank(indiv_df.pTriplo), HasK9me3 = indiv_df.HasK9me3,
+                         AgeDecile = string.(indiv_df.AgeDecile))
+age_model = lm(@formula(pTriploRank ~ HasK9me3 + AgeDecile), age_model_df,
+               contrasts = Dict(:AgeDecile => DummyCoding(base = "1")))
+coef_table = coeftable(age_model)
+k9_row = findfirst(==("HasK9me3"), coef_table.rownms)
+push!(age_results, ("OLS rank(pTriplo) ~ HasK9me3 + age decile: HasK9me3", "β", coef(age_model)[k9_row],
+    nobs(age_model), coef_table.cols[coef_table.pvalcol][k9_row],
+    "Linear model of the rank of pTriplo on H3K9me3 presence, adjusted for age decile (categorical); β is the shift in pTriplo rank with H3K9me3."))
+age_results.PValueAdjusted = adjust(age_results.PValue, BenjaminiHochberg())
+write_stats("dosage_vs_age_human", age_results)
+
+# pTriplo with vs without H3K9me3 within each age decile, BH-adjusted across deciles
+per_decile = DataFrame([begin
+    in_decile = indiv_df.AgeDecile .== d
+    with_k9, without_k9 = indiv_df.pTriplo[in_decile .& indiv_df.HasK9me3], indiv_df.pTriplo[in_decile .& .!indiv_df.HasK9me3]
+    row = mwu_row("Decile $d", with_k9, without_k9)
+    merge(row, (Decile = d, LCA = join(unique(indiv_df.LCA[in_decile]), "; ")))
+end for d in age_deciles])
+per_decile.p_adj = adjust(per_decile.p, BenjaminiHochberg())
+write_stats("ptriplo_k9_by_age_decile_human", per_decile)
+
+# END GROUP C
 
 # Combine all test results
 test_results = vcat(group_a_results, group_b_results)

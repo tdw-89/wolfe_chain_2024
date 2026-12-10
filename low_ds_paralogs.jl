@@ -1,8 +1,9 @@
 include("prelude.jl")
+include("duplicate_age.jl")
 
 using CategoricalArrays
 
-LOW_DS_QUANT_NUM_CUTOFF = 2
+LOW_DS_QUANT_NUM_CUTOFF = 2  # the two youngest age deciles
 global_range = GeneRange(TSS(), TES(), -500, 500)
 
 using .EnrichmentUtils
@@ -23,9 +24,6 @@ expr_data_file = "../../dicty_data/filtered/expr_data_filt_kallisto_ensembl52_si
 chip_peak_file_dir = "../../dicty_data/wang_et_al/processed/run_1_ensembl52/"
 atac_peak_file_dir = "../../dicty_data/wang_et_al/processed/run_2_ensembl52/"
 
-# Paralog data
-paralog_file = "../../dicty_data/filtered/paralog_filt.tsv"
-
 # Load expression data
 expr_data = CSV.read(expr_data_file, DataFrame)
 
@@ -40,12 +38,9 @@ peak_files = [filter(fn -> !contains(fn, r"_S[AB]_"), readdir(chip_peak_file_dir
 filter!(fn -> endswith(fn, ".narrowPeak"), peak_files)
 peak_data = binpeaks(peak_files, chrom_lengths_file)
 
-# Load paralog data
-paralog_data = CSV.read(paralog_file, DataFrame)
-
-# Filter paralogs according to id threshold
-select!(paralog_data, ["GeneID", "ParalogID", "dS"])
-filter!(row -> row.dS <= 3.0, paralog_data)
+# Load paralog data, ranked by duplication age (duplicate_age.jl)
+paralog_data = load_age_ranked_pairs("dicty"; yn00=false)
+select!(paralog_data, ["GeneID", "ParalogID", "AgeRank"])
 
 # Filter to pairs which have expression data for both
 filter!(row -> row.GeneID in expr_data.GeneID && row.ParalogID in expr_data.GeneID, paralog_data) 
@@ -57,12 +52,11 @@ ref_genome = loadgenome(gff_data, chrom_lengths_file)
 addexpression!(ref_genome, expr_data)
 addtogenes!(ref_genome, peak_data)
 
-# Get the dS values and quantiles for the filtered pairs
-quantile_labels = cut(paralog_data[!, 3], 10)
-quantile_vals = levelcode.(quantile_labels)
+# Age deciles (1 = youngest) of the pairs with expression data
+quantile_vals = age_bins(paralog_data.AgeRank)
 
 # Individual expression vs K9me3 enrichment
-    # Low dS paralog genes
+    # Youngest paralog genes
 paralog_genes_low = 
     get(ref_genome, String.(vcat(
         paralog_data.GeneID[quantile_vals .<= LOW_DS_QUANT_NUM_CUTOFF], 
@@ -100,12 +94,12 @@ end
 
 CSV.write("../../dicty_data/low_ds_df.csv", low_ds_df)
 
-# Figure 4 statistics: low-dS paralogs with vs without H3K9me3
+# Figure 4 statistics: youngest paralogs with vs without H3K9me3
 k9 = low_ds_df.HasK9me3
 write_stats("low_ds_paralogs", DataFrame([
     mwu_row("Expression (log2 TPM + 0.5), with vs without H3K9me3", low_ds_df.Expr[k9], low_ds_df.Expr[.!k9])]))
 write_stats("low_ds_paralogs_overlaps", DataFrame(
-    Set = ["Low-dS genes", "H3K9me3", "H3K9me3 and any activating feature", "H3K9me3 and ATAC",
+    Set = ["Youngest genes", "H3K9me3", "H3K9me3 and any activating feature", "H3K9me3 and ATAC",
            "H3K9me3 and H3K27ac", "H3K9me3 and H3K4me3"],
     N = [nrow(low_ds_df), sum(k9), sum(k9 .& (low_ds_df.HasATAC .| low_ds_df.HasK27ac .| low_ds_df.HasK4me3)),
          sum(k9 .& low_ds_df.HasATAC), sum(k9 .& low_ds_df.HasK27ac), sum(k9 .& low_ds_df.HasK4me3)]))

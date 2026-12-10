@@ -1,4 +1,5 @@
 include("prelude.jl")
+include("duplicate_age.jl")
 
 using .EnrichmentUtils
 import .MiscUtils: normalize_yj
@@ -11,7 +12,7 @@ using NaturalSort
 using Printf
 
 const ϵ = 0.001
-NEWDS = use_yn00()  # --yn00: YN00 dS instead of Ensembl Compara dS
+NEWDS = use_yn00()  # --yn00: order pairs within an LCA level by YN00 dS instead of Ensembl Compara dS
 
 # Helper functions
 function normalize_expression(df::DataFrame)
@@ -58,8 +59,6 @@ life_cycle = stage_arg()  # "All", "V", "M" or "F"
 
 gene_range = GeneRange(TSS(), TES(), -500, 500)
 
-id_threshold = 3
-
 # Genome data
 gff_data = joinpath(data_dir, "AX4/genome_ver_2_7/ensembl_52/Dictyostelium_discoideum.dicty_2.7.52.gff3")
 chrom_lengths_file = joinpath(data_dir, "AX4/genome_ver_2_7/ensembl_52/chromosome_lengths_ensembl.txt")
@@ -71,9 +70,6 @@ expr_data_file = joinpath(data_dir, "filtered/expr_data_filt_kallisto_ensembl52_
 # Peak files
 chip_peak_file_dir = joinpath(data_dir, "wang_et_al/processed/run_1_ensembl52/")
 atac_peak_file_dir = joinpath(data_dir, "wang_et_al/processed/run_2_ensembl52/")
-
-# Paralog data
-paralog_file = joinpath(data_dir, "filtered/paralog_filt.tsv")
 
 # Load final filtered gene list
 final_gene_list = open(final_gene_list) do file
@@ -111,21 +107,14 @@ end
 filter!(fn -> endswith(fn, ".narrowPeak"), peak_files)
 peak_data = binpeaks(peak_files, chrom_lengths_file)
 
-# Load paralog
-paralog_data = CSV.read(paralog_file, DataFrame)
-if NEWDS
-    # The same pairs with YN00 dS (written by ds_dist_comparison.qmd)
-    paralog_data = CSV.read("../../dicty_data/old_pairs_with_new_ds_dicty.csv", DataFrame)
-    paralog_data.dS = paralog_data.New_dS
-    filter!(row -> !ismissing(row["dS"]), paralog_data)
-end
+# Load paralog data, ranked by duplication age (duplicate_age.jl). The response is the pair's age rank scaled
+# to 0 (youngest) – 1 (oldest); every pair is kept, no dS cutoff.
+paralog_data = load_age_ranked_pairs("dicty"; yn00=NEWDS)
 
 # Filter the paralog data to just those that have expression data
 filter!(row -> row.GeneID in expr_data.GeneID && row.ParalogID in expr_data.GeneID, paralog_data)
 
-# Filter paralogs according to dS threshold
-select!(paralog_data, ["GeneID", "ParalogID", "dS"])
-filter!(row -> row["dS"] <= id_threshold, paralog_data)
+select!(paralog_data, ["GeneID", "ParalogID", "AgeScaled"])
 
 # Load reference genome object
 ref_genome = loadgenome(gff_data, chrom_lengths_file)
@@ -223,7 +212,6 @@ full_df.H3K9me3[full_df.H3K9me3 .> 0] = logit_z(full_df.H3K9me3[full_df.H3K9me3 
 full_df.ATAC[full_df.ATAC .> 0] = logit_z(full_df.ATAC[full_df.ATAC .> 0])
 full_df.ParalogDist[isfinite.(full_df.ParalogDist)] = normalize_yj(full_df.ParalogDist[isfinite.(full_df.ParalogDist)])
 full_df.ParalogDist[isinf.(full_df.ParalogDist)] .= 0
-full_df.dS = normalize_yj(Float64.(full_df.dS))
 
 # There is no vegetative ATAC sample
 if life_cycle == "V"
@@ -286,7 +274,7 @@ end
 
 fml = life_cycle == "V" ?
     @formula(
-        dS ~
+        AgeScaled ~
         AvgExpr +
         H3K27ac +
         H3K4me3 +
@@ -298,7 +286,7 @@ fml = life_cycle == "V" ?
         ParalogDist
     ) :
     @formula(
-        dS ~
+        AgeScaled ~
         AvgExpr +
         H3K27ac +
         H3K4me3 +
@@ -314,7 +302,7 @@ fml = life_cycle == "V" ?
 mlr_model = lm(
     fml, 
     full_df)
-null_model = lm(@formula(dS ~ 1), full_df)
+null_model = lm(@formula(AgeScaled ~ 1), full_df)
 f_test_result = ftest(null_model.model, mlr_model.model)
 mlr_table = DataFrame(coeftable(mlr_model))
 rename!(mlr_table, [:Predictor, :Coef, :StdErr, :tvalue, :pvalue, :Lower95CI, :Upper95CI])

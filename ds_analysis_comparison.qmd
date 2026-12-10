@@ -2,7 +2,7 @@
 engine: julia
 julia:
   exeflags: ["--project=@."]
-title: "dS comparison"
+title: "dS comparison: Ensembl Compara vs YN00 dS within duplicate-age levels"
 author: "Tom Wolfe"
 date: "4/11/2026"
 format:
@@ -13,6 +13,10 @@ theme: sandstone
 execute:
   echo: false
 ---
+
+Pairs are grouped by duplicate age (`duplicate_age.jl`): the Ensembl last-common-ancestor level first, then dS
+within a level. "Old dS" orders pairs within a level by Ensembl Compara dS, "New dS" by YN00 dS (pairs without
+a YN00 estimate are left out). Deciles are age deciles, 1 = youngest.
 
 # Histone Mark Enrichment
 ```{julia}
@@ -217,8 +221,8 @@ function build_box_plts_json(expr_deciles1, expr_deciles2, name1, name2)
 end
 
 function build_box_plts_df(expr_df1, expr_df2, name1, name2)
-    deciles1 = levelcode.(cut(expr_df1.dS, 10))
-    deciles2 = levelcode.(cut(expr_df2.dS, 10))
+    deciles1 = expr_df1.AgeDecile
+    deciles2 = expr_df2.AgeDecile
     plts = GenericTrace[]
     for decile in 1:10
         plt1 = box(y=expr_pairs_oldds.Diff[deciles1 .== decile], name="Decile $decile ($name1)", marker_color="blue", line=attr(color="blue"), fillcolor="#596fff")
@@ -314,10 +318,10 @@ end
 ## Expression deciles
 ```{julia}
 boxes = build_box_plts_json(expr_dec_oldds, expr_dec_newds, "Old dS", "New dS")
-plot(boxes, Layout(title="Gene expression deciles", yaxis_title="dS", xaxis_title=" (<-lower) Expression decile (higher->)", showlegend=false))
+plot(boxes, Layout(title="Pair-average expression by age decile", yaxis_title="log2(TPM + 0.5)", xaxis_title=" (<-younger) Age decile (older->)", showlegend=false))
 ```
 ## Expression difference vs. dS
 ```{julia}
 boxes = build_box_plts_df(expr_pairs_oldds, expr_pairs_newds, "Old dS", "New dS")
-plot(boxes, Layout(title="Expression difference vs. dS", yaxis_title="Expression difference", xaxis_title=" (<-lower) dS decile (higher->)", showlegend=false))
+plot(boxes, Layout(title="Expression difference vs. duplicate age", yaxis_title="Expression difference", xaxis_title=" (<-younger) Age decile (older->)", showlegend=false))
 ```

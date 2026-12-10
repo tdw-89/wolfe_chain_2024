@@ -1,4 +1,5 @@
 include("prelude.jl")
+include("duplicate_age.jl")
 
 using .EnrichmentUtils
 import .MiscUtils: normalize_yj
@@ -46,7 +47,6 @@ life_cycle = stage_arg()  # "All", "M" or "F" (no vegetative ATAC sample)
 k27ac_upstream, k4me3_upstream, k9me3_upstream, atac_upstream = -500, -500, -500, -500
 k27ac_downstream, k4me3_downstream, k9me3_downstream, atac_downstream = 500, 500, 500, 500
 
-id_threshold = 3
 
 # Genome data
 gff_data = joinpath(data_dir, "AX4/genome_ver_2_7/ensembl_52/Dictyostelium_discoideum.dicty_2.7.52.gff3")
@@ -59,9 +59,6 @@ expr_data_file = joinpath(data_dir, "filtered/expr_data_filt_kallisto_ensembl52_
 # Peak files
 chip_peak_file_dir = joinpath(data_dir, "wang_et_al/processed/run_1_ensembl52/")
 atac_peak_file_dir = joinpath(data_dir, "wang_et_al/processed/run_2_ensembl52/")
-
-# Paralog data
-paralog_file = joinpath(data_dir, "filtered/paralog_filt.tsv")
 
 # Load final filtered gene list
 final_gene_list = open(final_gene_list) do file
@@ -100,15 +97,14 @@ end
 filter!(fn -> endswith(fn, ".narrowPeak"), peak_files)
 peak_data = binpeaks(peak_files, chrom_lengths_file)
 
-# Load paralog
-paralog_data = CSV.read(paralog_file, DataFrame)
+# Load paralog data, ranked by duplication age (duplicate_age.jl). The response is the pair's age rank scaled
+# to 0 (youngest) – 1 (oldest); every pair is kept, no dS cutoff.
+paralog_data = load_age_ranked_pairs("dicty"; yn00=false)
 
 # Filter the paralog data to just those that have expression data
 filter!(row -> row.GeneID in expr_data.GeneID && row.ParalogID in expr_data.GeneID, paralog_data)
 
-# Filter paralogs according to dS threshold
-select!(paralog_data, ["GeneID", "ParalogID", "dS"])
-filter!(row -> row["dS"] <= id_threshold, paralog_data)
+select!(paralog_data, ["GeneID", "ParalogID", "AgeScaled"])
 
 # Load reference genome object
 ref_genome = loadgenome(gff_data, chrom_lengths_file)
@@ -226,7 +222,6 @@ full_df.HasATAC = zscore(full_df.HasATAC)
 full_df.ParalogDist[full_df.ParalogDist .> 0] = log.(full_df.ParalogDist[full_df.ParalogDist .> 0]) |> zscore
 full_df.SameChrom = zscore(full_df.SameChrom)
 full_df.AvgExpr = zscore(full_df.AvgExpr)
-full_df.dS = log.(full_df.dS .+ ϵ) |> zscore
 
 #--------------- PCA ---------------#
 input_data = Matrix(full_df[:,4:end])'
@@ -295,9 +290,9 @@ pca_df = DataFrame(PC1 = pca_data[1, :],
                     PC8 = pca_data[8, :],
                     PC9 = pca_data[9, :],
                     PC10 = pca_data[10, :],
-                    dS = full_df.dS)
+                    AgeScaled = full_df.AgeScaled)
 
-mlr_pca_model = lm(@formula(dS ~ PC1 + PC2 + PC3 + PC4 + PC5 + PC6 + PC7 + PC8 + PC9 + PC10), pca_df)
+mlr_pca_model = lm(@formula(AgeScaled ~ PC1 + PC2 + PC3 + PC4 + PC5 + PC6 + PC7 + PC8 + PC9 + PC10), pca_df)
 mlr_pca_table = DataFrame(coeftable(mlr_pca_model))
 r2_squared_pca = r²(mlr_pca_model)
 rename!(mlr_pca_table, [:Predictor, :Coef, :StdErr, :tvalue, :pvalue, :Lower95CI, :Upper95CI])
@@ -311,7 +306,7 @@ for (i, var_name) in enumerate(variable_names)
 end
 
 write_stats("pca_regression_$(life_cycle)", mlr_pca_table)
-null_pca_model = lm(@formula(dS ~ 1), pca_df)
+null_pca_model = lm(@formula(AgeScaled ~ 1), pca_df)
 f_test_pca = ftest(null_pca_model.model, mlr_pca_model.model)
 write_stats("pca_regression_$(life_cycle)_model", DataFrame(
     Statistic = ["N", "R2", "F", "F_p"],

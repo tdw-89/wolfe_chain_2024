@@ -1,4 +1,5 @@
 include("prelude.jl")
+include("duplicate_age.jl")
 
 using Serialization
 using CategoricalArrays
@@ -7,7 +8,7 @@ using JSON
 using .EnrichmentUtils
 
 reload_peak_data = false
-NEWDS = use_yn00()  # --yn00: YN00 dS instead of Ensembl Compara dS
+NEWDS = use_yn00()  # --yn00: order pairs within an LCA level by YN00 dS instead of Ensembl Compara dS
 sfx = NEWDS ? "_newds" : ""
 
 # function for serializing enrichment vectors to JSON for use in R
@@ -53,20 +54,13 @@ addtogenes!(human_ref, peak_data)
 peak_data = nothing
 GC.gc()
 
-# Load the paralog info
-paralog_data = nothing
-if NEWDS
-    paralog_data = CSV.read("../../dicty_data/old_pairs_with_new_ds_human.csv", DataFrame)
-    paralog_data.dS = paralog_data.New_dS
-    filter!(row -> !ismissing(row["dS"]), paralog_data)
-    paralog_data.dS = Float64.(paralog_data.dS)
-else
-    paralog_data = CSV.read(human_paralog_info, DataFrame)
-end
-
-filter!(row -> row.dS <= 3, paralog_data)
+# Load the paralog info, ranked by duplication age (duplicate_age.jl): Ensembl LCA level first, then dS
+# within a level. Every pair is kept; no dS cutoff.
+paralog_data = load_age_ranked_pairs("human"; yn00=NEWDS)
 CSV.write("../../dicty_data/paralog_data_human$sfx.csv", paralog_data)
-select!(paralog_data, ["GeneID", "ParalogID", "dS"])
+ranked_pairs = copy(paralog_data)
+# Column 3 is the grouping variable of the BioinfoTools plotting functions: age rank, binned into deciles
+select!(paralog_data, ["GeneID", "ParalogID", "AgeRank"])
 
 # Get the global signal distribution for H3K9me3 from TSS-500:TSS+500 for all coding genes
 gene_range = GeneRange(TSS(), TES(), -500, 500)
@@ -86,9 +80,6 @@ global_dist = EnrichmentUtils.SignalDistribution(
     get_global_std_dev(filtered_coding_genes, gene_range, sample_inds)
 )
 
-# dS quintiles rather than deciles: 18% of the human pairs have dS = 0, so decile boundaries coincide
-const N_BINS = 5
-
 # Plot the enrichment
 tss_enrich = plot_enrich_region(paralog_data,
                                 human_ref.genes[2],
@@ -98,8 +89,7 @@ tss_enrich = plot_enrich_region(paralog_data,
                                 global_means=[global_dist],
                                 z_min=z_min,
                                 z_max=z_max,
-                                return_figs=true,
-                                n_bins=N_BINS)
+                                return_figs=true)
 
 serialize("../../dicty_data/julia_serialized/human_tss_enrich_plots_dS$sfx.jls", tss_enrich)
 
@@ -110,8 +100,7 @@ body_enrich = plot_enrich_percent(paralog_data,
                     global_means=[global_dist],
                     z_min=z_min,
                     z_max=z_max,
-                    return_figs=true,
-                    n_bins=N_BINS)
+                    return_figs=true)
 serialize("../../dicty_data/julia_serialized/human_body_enrich_plots_dS$sfx.jls", body_enrich)
 
 tes_enrich = plot_enrich_region(paralog_data,
@@ -122,8 +111,7 @@ tes_enrich = plot_enrich_region(paralog_data,
                                 global_means=[global_dist],
                                 z_min=z_min,
                                 z_max=z_max,
-                                return_figs=true,
-                                n_bins=N_BINS)
+                                return_figs=true)
 serialize("../../dicty_data/julia_serialized/human_tes_enrich_plots_dS$sfx.jls", tes_enrich)
 
 bar_plots, kw_test, means_vecs = plot_bar(
@@ -135,10 +123,9 @@ bar_plots, kw_test, means_vecs = plot_bar(
     [z_min, z_max],
     fold_change_over_mean=false, 
     return_figs=true,
-    horizontal=false,
-    n_bins=N_BINS)
+    horizontal=false)
 
-p_vals_perm_cor = get_cor(
+p_vals_perm_cor = age_cor(
     paralog_data,
     GeneRange(TSS(),TES(), -500, 500),
     sample_inds,
@@ -149,10 +136,29 @@ p_vals_perm_cor = get_cor(
 serialize("../../dicty_data/julia_serialized/human_bar_plots_dS$sfx.jls", bar_plots)
 serialize_to_json("../../dicty_data/julia_serialized/means_vecs_dS_human$sfx.json", means_vecs)
 
-# H3K9me3 vs dS in human paralogs: Kruskal–Wallis across dS quintiles and permutation test of the Pearson
-# correlation between pair-average coverage and dS
+# H3K9me3 vs duplicate age in human paralogs: Kruskal–Wallis across age deciles and permutation test of the
+# Spearman correlation between pair-average coverage and age rank
 stats = DataFrame([kw_row("H3K9me3", only(kw_test))])
 rename!(stats, :Test => :Mark, :H => :KW_H, :df => :KW_df, :N => :KW_N, :p => :KW_p)
 stats.r = [p_vals_perm_cor[2]]
 stats.r_p = [p_vals_perm_cor[1]]
 write_stats("enrichment_vs_ds_human$sfx", stats)
+
+# H3K9me3 by LCA level (Ensembl dS): each pair's average coverage over TSS-500..TES+500, z-scored against
+# all coding genes as in the box plots, with the pair's LCA group (levels with < 20 pairs merged). Read by
+# make_figures.jl (age supplementary figure); Kruskal–Wallis across LCA groups.
+if !NEWDS
+    ranked_pairs.LCAGroup, lca_group_order = lca_groups(ranked_pairs)
+    by_lca = select(ranked_pairs, :GeneID, :ParalogID, :LCA, :LCAGroup, :AgeRank, :AgeDecile)
+    by_lca.LCAGroupIndex = indexin(by_lca.LCAGroup, lca_group_order)
+    coverage, rows = pair_average_coverage(by_lca, gene_range, sample_inds, human_ref, 1.0)
+    z = fill(NaN, nrow(by_lca))
+    z[rows] = (coverage .- global_dist.mean) ./ global_dist.std_dev
+    by_lca.H3K9me3 = z
+    CSV.write("../../dicty_data/pair_coverage_by_age_human.csv", by_lca)
+    groups = [z[rows][by_lca.LCAGroupIndex[rows] .== g] for g in eachindex(lca_group_order)]
+    lca_stats = DataFrame([kw_row("H3K9me3", KruskalWallisTest(filter(!isempty, groups)...))])
+    lca_stats.Groups .= join(lca_group_order, "; ")
+    lca_stats.Medians .= join([isempty(g) ? "NA" : string(round(median(g), digits=3)) for g in groups], "; ")
+    write_stats("enrichment_by_lca_human", lca_stats)
+end

@@ -21,7 +21,16 @@ function save_figure(fig, name; width=FIG_WIDTH, height=600)
         PlotlyJS.PlotlyKaleido.restart(mathjax=false)
         KALEIDO_RESTARTED[] = true
     end
-    savefig(fig, joinpath(FIG_DIR, "$name.pdf"); width=width, height=height)
+    # Kaleido occasionally returns without writing the file, which would leave a stale figure in place:
+    # remove the old file, and retry once with a fresh Kaleido before giving up
+    path = joinpath(FIG_DIR, "$name.pdf")
+    rm(path; force=true)
+    savefig(fig, path; width=width, height=height)
+    if !isfile(path)
+        PlotlyJS.PlotlyKaleido.restart(mathjax=false)
+        savefig(fig, path; width=width, height=height)
+    end
+    isfile(path) || error("Kaleido did not write $path")
 end
 
 # Axis with a black frame and light grid

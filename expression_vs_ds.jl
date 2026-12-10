@@ -1,4 +1,5 @@
 include("prelude.jl")
+include("duplicate_age.jl")
 
 using CategoricalArrays
 using NaturalSort
@@ -28,7 +29,7 @@ function ifany(v)
     end
 end
 
-NEWDS = use_yn00()  # --yn00: YN00 dS instead of Ensembl Compara dS
+NEWDS = use_yn00()  # --yn00: order pairs within an LCA level by YN00 dS instead of Ensembl Compara dS
 
 # Plotting parameters
 font_family = "Times New Roman"
@@ -43,7 +44,7 @@ y_axis_fmt_diff = attr(title = "Euclidean Distance",
                 tickfont=attr(family=font_family, size=30),
                 gridcolor="lightgray",
                 gridwidth=1.5)
-x_axis_fmt = attr(title = "𝑑𝑆 (Decile)", 
+x_axis_fmt = attr(title = "Age (decile, 1 = youngest)", 
                 titlefont=attr(family=font_family, size=30),
                 tickfont=attr(family=font_family, size=30),
                 gridcolor="lightgray",
@@ -76,9 +77,6 @@ expr_data_adj = "../../dicty_data/filtered/expr_data_filt_adj.tsv"
 chip_peak_file_dir = "../../dicty_data/wang_et_al/processed/run_1_ensembl52/"
 atac_peak_file_dir = "../../dicty_data/wang_et_al/processed/run_2_ensembl52/"
 
-# Paralog data
-paralog_file = "../../dicty_data/filtered/paralog_filt.tsv"
-
 # Singleton list
 singleton_list_file = "../../dicty_data/filtered/singleton_filt.tsv"
 # final_gene_list = "../../dicty_data/filtered/final_gene_list.txt"
@@ -97,23 +95,15 @@ peak_files = [filter(fn -> !contains(fn, r"_S[AB]_"), readdir(chip_peak_file_dir
 filter!(fn -> endswith(fn, ".narrowPeak"), peak_files)
 peak_data = binpeaks(peak_files, chrom_lengths_file)
 
-# Load paralog and singleton data
-paralog_data = CSV.read(paralog_file, DataFrame)
-if NEWDS
-    # The same pairs with YN00 dS (written by ds_dist_comparison.qmd)
-    paralog_data = CSV.read("../../dicty_data/old_pairs_with_new_ds_dicty.csv", DataFrame)
-    paralog_data.dS = paralog_data.New_dS
-    filter!(row -> !ismissing(row["dS"]), paralog_data)
-    paralog_data.dS = Float64.(paralog_data.dS)
-end
+# Load paralog data, ranked by duplication age (duplicate_age.jl), and singleton data
+paralog_data = load_age_ranked_pairs("dicty"; yn00=NEWDS)
+NEWDS && (paralog_data.dS = Float64.(paralog_data.New_dS))
 singleton_list = CSV.read(singleton_list_file, DataFrame)
 
 # Filter the singleton data to just those that have expression data (paralogs are already filtered)
 filter!(row -> row.GeneID in expr_data.GeneID, singleton_list)
 
-# Filter paralogs according to id threshold
-select!(paralog_data, ["GeneID", "ParalogID", "dS"])
-filter!(row -> row.dS <= 3, paralog_data)
+select!(paralog_data, ["GeneID", "ParalogID", "dS", "LCA", "AgeRank"])
 
 # Filter to pairs which have expression data for both
 filter!(row -> row.GeneID in expr_data.GeneID && row.ParalogID in expr_data.GeneID, paralog_data) 
@@ -144,14 +134,13 @@ insertcols!(paralog_data, :Diff =>
     [euclid_dist(get(ref_genome, pair[1]).rnas[1].expression, get(ref_genome, pair[2]).rnas[1].expression) for pair in zip(paralog_data.GeneID, paralog_data.ParalogID)]
 )
 
-sort!(paralog_data, :dS)
-cor_test = perm_cor_2side(paralog_data.AvgExpr, Vector(paralog_data.dS))
+sort!(paralog_data, :AgeRank)
+# Spearman correlation of pair-average expression with age rank (permutation test on ranks)
+cor_test = perm_cor_2side(tiedrank(paralog_data.AvgExpr), Float64.(tiedrank(paralog_data.AgeRank)))
 
-# Get the dS values and quantiles for the filtered pairs
-quantile_labels = cut(paralog_data[!, 3], 10)
-# insertcols!(paralog_data, :MaxPerc => mean(hcat(paralog_data[:,3], paralog_data[:,4]), dims=2)[:,1])
-# quantile_labels = cut(paralog_data.MaxPerc, 10)
-quantile_vals = levelcode.(quantile_labels)
+# Age deciles (1 = youngest) of the pairs with expression data
+quantile_vals = age_bins(paralog_data.AgeRank)
+paralog_data.AgeDecile = quantile_vals
 
 # Get the significance of differences between median pair-average expression in each decile and median singleton expression
 singletons =  get(ref_genome, Vector(singleton_list.GeneID))
@@ -168,14 +157,14 @@ kw_test = KruskalWallisTest(expression_deciles...)
 # Fig 3 statistics. Dunn's post-hoc tests between deciles are run by dunns_test.R.
 suffix = NEWDS ? "_yn00" : ""
 tests = DataFrame(Test = String[], Statistic = String[], Value = Float64[], N = Int[], p = Float64[])
-push!(tests, ("Kruskal-Wallis, pair-average expression across dS deciles", "H", kw_test.H, sum(kw_test.n_i), pvalue(kw_test)))
-push!(tests, ("Permutation test, Pearson correlation of pair-average expression with dS", "r", cor_test[2], nrow(paralog_data), cor_test[1]))
+push!(tests, ("Kruskal-Wallis, pair-average expression across age deciles", "H", kw_test.H, sum(kw_test.n_i), pvalue(kw_test)))
+push!(tests, ("Permutation test, Spearman correlation of pair-average expression with age rank", "rho", cor_test[2], nrow(paralog_data), cor_test[1]))
 
-# Trend after the first decile: Spearman correlation of pair-average expression with dS over deciles 2-10
-# (permutation test on ranks), and deciles 8-10 vs deciles 2-7
+# Trend after the first decile: Spearman correlation of pair-average expression with age rank over deciles
+# 2-10 (permutation test on ranks), and deciles 8-10 vs deciles 2-7
 later = quantile_vals .>= 2
-trend_test = perm_cor_2side(tiedrank(paralog_data.AvgExpr[later]), tiedrank(Vector(paralog_data.dS[later])))
-push!(tests, ("Permutation test, Spearman correlation of pair-average expression with dS, deciles 2-10", "rho", trend_test[2], sum(later), trend_test[1]))
+trend_test = perm_cor_2side(tiedrank(paralog_data.AvgExpr[later]), Float64.(tiedrank(paralog_data.AgeRank[later])))
+push!(tests, ("Permutation test, Spearman correlation of pair-average expression with age rank, deciles 2-10", "rho", trend_test[2], sum(later), trend_test[1]))
 high_vs_mid = MannWhitneyUTest(paralog_data.AvgExpr[quantile_vals .>= 8], paralog_data.AvgExpr[2 .<= quantile_vals .<= 7])
 push!(tests, ("Mann-Whitney U, pair-average expression, deciles 8-10 vs 2-7", "r", mwu_r(high_vs_mid), sum(quantile_vals .>= 2), pvalue(high_vs_mid)))
 write_stats("expression_vs_ds$suffix", tests)
@@ -189,17 +178,18 @@ write_stats("expression_vs_ds_deciles$suffix", DataFrame(
     N = length.(expression_deciles),
     dS_min = [minimum(paralog_data.dS[quantile_vals .== q]) for q in eachindex(expression_deciles)],
     dS_max = [maximum(paralog_data.dS[quantile_vals .== q]) for q in eachindex(expression_deciles)],
+    LCA = [join(unique(paralog_data.LCA[quantile_vals .== q]), "; ") for q in eachindex(expression_deciles)],
     MedianExpr = median.(expression_deciles)))
 
-# Plot expression vs dS (Figure 3)
-fig_expr = plot([box_plt(paralog_data.AvgExpr[quantile_vals .== q], "$q") for q in sort(unique(quantile_vals), rev=false)], merge(Layout(title="Expression vs. 𝑑𝑆"), box_layout_expr))
+# Plot expression vs age (Figure 3)
+fig_expr = plot([box_plt(paralog_data.AvgExpr[quantile_vals .== q], "$q") for q in sort(unique(quantile_vals), rev=false)], merge(Layout(title="Expression vs. duplicate age"), box_layout_expr))
 savefig(fig_expr, "../../dicty_data/saved_figures/expression_vs_ds$suffix.html")
 isinteractive() && display(fig_expr)
-isinteractive() && display(plot(scatter(x=rollmean(paralog_data[:,"dS"], 100), y=rollmean(paralog_data.AvgExpr, 100), mode="markers", text=paralog_data.GeneID, marker_size=5), Layout(xaxis=attr(title="dS"), yaxis=attr(title="log2(expression)", range=[0, 4]))))
+isinteractive() && display(plot(scatter(x=rollmean(Float64.(paralog_data.AgeRank), 100), y=rollmean(paralog_data.AvgExpr, 100), mode="markers", text=paralog_data.GeneID, marker_size=5), Layout(xaxis=attr(title="age rank"), yaxis=attr(title="log2(expression)", range=[0, 4]))))
 
-# Plot expression difference vs dS
+# Plot expression difference vs age
 isinteractive() && display(plot([box_plt(paralog_data.Diff[quantile_vals .== q], "$q") for q in sort(unique(quantile_vals), rev=false)], merge(Layout(title="Expression Difference"), box_layout_diff)))
-isinteractive() && display(plot(scatter(x=rollmean(paralog_data[:,"dS"], 100), y=rollmean(paralog_data.Diff, 100), mode="markers", text=paralog_data.GeneID, marker_size=5), Layout(xaxis=attr(title="dS"), yaxis=attr(title="Expression difference"))))
+isinteractive() && display(plot(scatter(x=rollmean(Float64.(paralog_data.AgeRank), 100), y=rollmean(paralog_data.Diff, 100), mode="markers", text=paralog_data.GeneID, marker_size=5), Layout(xaxis=attr(title="age rank"), yaxis=attr(title="Expression difference"))))
 CSV.write("../../dicty_data/filtered/paralog_expr_ds$(NEWDS ? "_new_ds" : "").csv", paralog_data)
 
 df_adj = findall(row -> row.AvgExprAdj != Inf, eachrow(paralog_data))
@@ -207,19 +197,18 @@ quantile_vals_adj = quantile_vals[df_adj]
 df_adj = paralog_data[df_adj,:]
 adj_deciles = [log2.(df_adj.AvgExprAdj[quantile_vals_adj .== q] .+ 0.5) for q in sort(unique(quantile_vals_adj))]
 fig_adj = plot([box_plt(adj_deciles[q], "$q") for q in sort(unique(quantile_vals_adj))],
-        merge(Layout(title="Adjusted Expression vs 𝑑𝑆"), box_layout_expr))
+        merge(Layout(title="Adjusted Expression vs duplicate age"), box_layout_expr))
 savefig(fig_adj, "../../dicty_data/saved_figures/expression_vs_ds_adjusted$suffix.html")
 isinteractive() && display(fig_adj)
 if !NEWDS  # Figure S10
-    ds_range(q) = @sprintf("%.2f–%.2f", extrema(paralog_data.dS[quantile_vals .== q])...)
-    save_figure(plot([fig_box(adj_deciles[i], ds_range(q), BLUE) for (i, q) in enumerate(sort(unique(quantile_vals_adj)))],
-                     fig_layout(xaxis=fig_axis(title="<i>dS</i> decile", tickangle=45, showgrid=false),
+    save_figure(plot([fig_box(adj_deciles[i], "$q", BLUE) for (i, q) in enumerate(sort(unique(quantile_vals_adj)))],
+                     fig_layout(xaxis=fig_axis(title="Age decile (1 = youngest)", showgrid=false),
                                 yaxis=fig_axis(title="Adjusted log<sub>2</sub>(TPM + 0.5)"))), "figS10"; width=800, height=550)
 end
 
-isinteractive() && display(plot(scatter(x=rollmean(df_adj[:,"dS"], 100),
+isinteractive() && display(plot(scatter(x=rollmean(Float64.(df_adj.AgeRank), 100),
                      y=rollmean(log2.(df_adj.AvgExprAdj .+ 0.5), 100), 
                      mode="markers", 
                      text=df_adj.GeneID, 
                      marker_size=5), 
-            Layout(xaxis=attr(title="dS"), yaxis=attr(title="log2(expression)", range=[0, 4]))))
+            Layout(xaxis=attr(title="age rank"), yaxis=attr(title="log2(expression)", range=[0, 4]))))

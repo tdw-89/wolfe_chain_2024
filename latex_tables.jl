@@ -24,7 +24,7 @@ function table2_rows(df)
     end
 end
 write_rows("table2_expression", table2_rows(read_stats("enrichment_vs_expression_All")))
-write_rows("table2_ds", table2_rows(read_stats("enrichment_vs_ds_All")))
+write_rows("table2_ds", table2_rows(read_stats("enrichment_vs_ds_All")))  # duplicate age: Spearman ρ with age rank, KW across age deciles
 
 # Table 3 and the per-stage regression table
 const MLR_LABELS = [
@@ -63,13 +63,13 @@ vif = read_stats("mlr_All_ensembl_vif")
 write_rows("tableS_vif", ["$label & $(fmt(only(vif.VIF[vif.Predictor .== key]))) \\\\"
                           for (key, label) in vcat(MLR_LABELS[end:end], MLR_LABELS[1:10])])
 
-# Table S1: Kruskal-Wallis and Dunn's tests by dS decile
+# Table S1: Kruskal-Wallis and Dunn's tests by duplicate-age decile
 kw = read_stats("kruskal_wallis_by_ds")
 s1_rows = String[]
-for (test, title) in [("h3k4me3_by_ds", "H3K4me3 vs.\\ dS (\\textit{D. discoideum})"),
-                      ("atac_by_ds", "Open chromatin vs.\\ dS (\\textit{D. discoideum})"),
-                      ("expression_by_ds", "Expression vs.\\ dS (\\textit{D. discoideum})"),
-                      ("h3k9me3_by_ds_human", "H3K9me3 vs.\\ dS (human)")]
+for (test, title) in [("h3k4me3_by_ds", "H3K4me3 vs.\\ duplicate age (\\textit{D. discoideum})"),
+                      ("atac_by_ds", "Open chromatin vs.\\ duplicate age (\\textit{D. discoideum})"),
+                      ("expression_by_ds", "Expression vs.\\ duplicate age (\\textit{D. discoideum})"),
+                      ("h3k9me3_by_ds_human", "H3K9me3 vs.\\ duplicate age (human)")]
     k = only(eachrow(filter(row -> row.test == test, kw)))
     isempty(s1_rows) || push!(s1_rows, "\\midrule")
     push!(s1_rows, "\\multicolumn{4}{@{}p{0.95\\linewidth}}{\\textbf{Dunn's test, $title} (Kruskal--Wallis \$\\chi^2\$ = $(fmt(k.chi_squared; d=2)), \\textit{p} value $(fmt_p(k.p)))} \\\\", "\\midrule")
@@ -86,3 +86,11 @@ loading_cols = ["AvgExpr", "H3K27ac", "H3K4me3", "H3K9me3", "ATAC", "ParalogDist
 write_rows("tableS_pcr", [join(vcat([r.Predictor, fmt(r.Coef), bold(fmt_p(r.pvalue_adj), r.pvalue_adj < 0.05),
                                      fmt(r.prop_var_explained)], [fmt(r[c]) for c in loading_cols]), " & ") * " \\\\"
                           for r in eachrow(pcr)])
+
+# Human triplosensitivity and duplicate age (enrichment_vs_te_dist_human.jl, group C)
+dosage_age = read_stats("dosage_vs_age_human")
+write_rows("tableS_dosage_age", ["$(r.Test) & $(r.Statistic) = $(fmt(r.Value)) & $(r.N) & $(bold(fmt_p(r.PValueAdjusted), r.PValueAdjusted < 0.05)) \\\\"
+                                 for r in eachrow(dosage_age)])
+per_decile = read_stats("ptriplo_k9_by_age_decile_human")
+write_rows("tableS_ptriplo_k9_by_decile", ["$(r.Decile) & $(r.n1) / $(r.n2) & $(fmt(r.median1)) / $(fmt(r.median2)) & $(fmt(r.r)) & $(bold(fmt_p(r.p_adj), r.p_adj < 0.05)) \\\\"
+                                           for r in eachrow(per_decile)])

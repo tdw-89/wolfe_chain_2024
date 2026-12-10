@@ -1,4 +1,4 @@
-# Figure 4: low-dS paralogs (two lowest dS deciles) by overlap with H3K9me3, H3K27ac, H3K4me3 and ATAC peaks,
+# Figure 4: the youngest paralogs (two youngest age deciles, see duplicate_age.jl) by overlap with H3K9me3, H3K27ac, H3K4me3 and ATAC peaks,
 # with the expression of each intersection. Intersections that include H3K9me3 are highlighted; two dashed
 # lines across the expression panel mark the median expression of all genes with (red) and without (blue)
 # H3K9me3.
