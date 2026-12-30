@@ -7,7 +7,7 @@ using DataFrames
 using FastaIO
 using Intervals
 
-cd("./blacklists")
+cd(@__DIR__)
 
 ##############
 # FUNCTIONS: #
